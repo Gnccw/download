@@ -72,6 +72,13 @@ async def _sync_impl(
                 continue
             df = parse_zip_to_dataframe(r.local_zip_path)
             written += upsert_parquet(parquet_root, market, symbol, interval, df)
+            # Parquet 已落地，zip 仅作断点缓存，立即删除以省磁盘
+            zip_path = r.local_zip_path
+            for leftover in (zip_path, zip_path.with_name(zip_path.name + ".CHECKSUM")):
+                try:
+                    leftover.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
         if include_today and end_d >= today:
             gap_df = await fill_gap(parquet_root, market, symbol, interval, client=client)

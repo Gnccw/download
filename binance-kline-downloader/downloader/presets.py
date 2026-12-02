@@ -1,11 +1,11 @@
 """预置币种清单：`--symbols @usdt_perp` 展开为该文件内容。
 
 全部周期（1m 3m 5m 15m 30m 1h 2h 4h 6h 8h 12h 1d 3d 1w 1mo）下，119 个有数据的标的
-原始 zip 合计约 13.2 GiB，Parquet 约 10.8 GiB。
+Parquet 合计约 10.8 GiB。zip 转完 Parquet 即删，下载期间峰值约 4 GiB。
 
 分批方案按归档体积贪心均衡：
-  @batch1~@batch3  每批约 4.4 GiB zip + 3.6 GiB Parquet ≈ 8.0 GiB（10 GB 磁盘偏紧）
-  @batch1~@batch4  每批约 3.3 GiB zip + 2.7 GiB Parquet ≈ 6.0 GiB（10 GB 磁盘稳妥，推荐）
+  @batch1x3~@batch3x3  每批约 4.4 GiB Parquet（zip 即下即删，峰值约 4.5 GiB，5 GB 磁盘偏紧）
+  @batch1~@batch4      每批约 2.7 GiB Parquet，共 4 批
 """
 
 # USD-M 永续 USDT 交易对基础币种（按用户提供清单）
@@ -26,7 +26,7 @@ ALL_INTERVALS = [
     "6h", "8h", "12h", "1d", "3d", "1w", "1mo",
 ]
 
-# ---- 推荐：4 批，每批 zip ≈ 3.3 GiB ----
+# ---- 4 批，每批 Parquet ≈ 2.7 GiB ----
 BATCHES_4 = {
     1: """
     ETH BNB ATOM GRT COMP ALGO ZIL ONT UNI SNX RVN GALA
@@ -50,7 +50,7 @@ BATCHES_4 = {
     """.split(),
 }
 
-# ---- 备选：3 批，每批 zip ≈ 4.4 GiB ----
+# ---- 3 批，每批 Parquet ≈ 4.4 GiB ----
 BATCHES_3 = {
     1: """
     ETH BCH BNB ATOM ADA TRX BAND FIL DASH LRC MKR CRV
@@ -72,12 +72,13 @@ BATCHES_3 = {
     """.split(),
 }
 
-# 默认使用 4 批（10 GB 磁盘更稳）
-BATCHES = BATCHES_4
+# 默认使用 3 批（zip 即下即删后，5 GB 磁盘可用）
+BATCHES = BATCHES_3
 
+# 预设名固定：@batch1~4 永远是 4 批方案，@batch1x3~3x3 永远是 3 批方案
 PRESETS = {
     "usdt_perp": USDT_PERP_BASE,
-    **{f"batch{idx}": syms for idx, syms in BATCHES.items()},
+    **{f"batch{idx}": syms for idx, syms in BATCHES_4.items()},
     **{f"batch{idx}x3": syms for idx, syms in BATCHES_3.items()},
 }
 

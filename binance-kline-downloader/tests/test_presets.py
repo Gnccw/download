@@ -37,13 +37,14 @@ def test_all_intervals_complete():
     assert len(ALL_INTERVALS) == len(EXPECTED_INTERVALS)
 
 
-def test_default_batches_are_four():
-    assert BATCHES is BATCHES_4
+def test_default_batches_are_three():
+    assert BATCHES is BATCHES_3
 
 
 def test_expand_batch_preset():
-    assert expand_symbols("@batch1") == BATCHES[1]
-    assert expand_symbols("@BATCH4") == BATCHES[4]
+    # @batchN 固定指 4 批方案，@batchNx3 固定指 3 批方案，不随默认方案漂移
+    assert expand_symbols("@batch1") == BATCHES_4[1]
+    assert expand_symbols("@BATCH4") == BATCHES_4[4]
 
 
 def test_expand_three_batch_preset():

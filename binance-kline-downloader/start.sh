@@ -10,21 +10,20 @@
 #      - 小币种自动映射 1000 倍合约名（PEPE -> 1000PEPEUSDT）
 #      - 退市/晚上市的标的自动只拉有记录的月份
 #   4. 全部 15 个周期：1m 3m 5m 15m 30m 1h 2h 4h 6h 8h 12h 1d 3d 1w 1mo
-#   5. 支持分批下载（10 GB 磁盘建议用 4 批，每批约 3.3 GiB zip + 2.7 GiB Parquet ≈ 6 GiB）
+#   5. zip 转 Parquet 后立即删除，下载期间峰值 ≈ Parquet 累计量（默认 3 批，每批约 4.4 GiB）
 #
 # 用法：
 #   chmod +x start.sh
 #   ./start.sh 1                                 # 下载第 1 批（推荐）
 #   ./start.sh 2                                 # 下载第 2 批
 #   ./start.sh 3                                 # 下载第 3 批
-#   ./start.sh 4                                 # 下载第 4 批
 #   ./start.sh                                   # 一次下完全部 119 个标的、全部周期
 #   nohup ./start.sh 1 > sync1.log 2>&1 &        # 后台运行
 #   tail -f sync1.log                            # 实时查看进度
 #   （脚本自带日志：输出同时写入 ./logs/start-<时间>-batch<N>.log，可用 LOG_DIR=... 改目录）
-#   BATCHES=3 ./start.sh 1                       # 改用 3 批方案（每批约 8 GiB）
+#   BATCHES=4 ./start.sh 1                       # 改用 4 批方案（每批约 2.7 GiB，更省磁盘）
 #
-# 每批下载完可以用 inspect 查看，确认后删除 data/raw/ 再跑下一批以节省磁盘：
+# 每批下载完可以用 inspect 查看：
 #   python -m downloader.cli inspect --out-dir ./data
 # =============================================================================
 set -euo pipefail
@@ -49,6 +48,17 @@ STAMP_FILE="$VENV_DIR/.deps-stamp"
 info() { printf '\033[36m[start]\033[0m %s\n' "$*"; }
 err()  { printf '\033[31m[start]\033[0m %s\n' "$*" >&2; }
 
+# 每次启动先清空数据目录（上一批数据由用户自行转移保存）
+if [ -z "$OUT_DIR" ] || [ "$OUT_DIR" = "." ] || [ "$OUT_DIR" = "/" ]; then
+  err "OUT_DIR 设置不安全：'$OUT_DIR'，拒绝清空"
+  exit 1
+fi
+if [ -d "$OUT_DIR" ]; then
+  info "清空数据目录：$OUT_DIR"
+  rm -rf "$OUT_DIR"
+fi
+mkdir -p "$OUT_DIR"
+
 # ---------------- 日志：控制台照常打印，同时写入 logs/ ----------------
 LOG_DIR="${LOG_DIR:-$SCRIPT_DIR/logs}"
 mkdir -p "$LOG_DIR"
@@ -64,13 +74,16 @@ if [ -z "${START_SH_LOGGING:-}" ]; then
 fi
 info "日志文件：$START_SH_LOG_FILE"
 
-# 1. 定位系统 Python（优先 python3）
-if command -v python3 >/dev/null 2>&1; then
-  SYS_PY=python3
-elif command -v python >/dev/null 2>&1; then
-  SYS_PY=python
-else
-  err "未找到 python3 / python，请先安装 Python 3.10+"
+# 1. 定位系统 Python（优先 python3；要求解释器可实际执行，排除 Windows 商店占位 stub）
+SYS_PY=""
+for cand in python3 python; do
+  if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'pass' >/dev/null 2>&1; then
+    SYS_PY="$cand"
+    break
+  fi
+done
+if [ -z "$SYS_PY" ]; then
+  err "未找到可用的 python3 / python，请先安装 Python 3.10+"
   exit 1
 fi
 
@@ -114,7 +127,7 @@ fi
 export PYTHONUNBUFFERED=1
 export PYTHONIOENCODING=utf-8
 
-BATCHES="${BATCHES:-4}"      # 4 批（默认，10 GB 磁盘稳妥）或 3 批
+BATCHES="${BATCHES:-3}"      # 3 批（默认，zip 即删后 5 GB 磁盘可用）或 4 批
 BATCH=""
 if [ "$#" -gt 0 ]; then
   case "$1" in
